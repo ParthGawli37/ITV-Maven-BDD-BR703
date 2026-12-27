@@ -40,18 +40,18 @@ public class BaseClass {
             }
             case "edge" -> {
                 EdgeOptions options = new EdgeOptions();
-                if (isHeadless) options.addArguments("--headless=new");
+                if (isHeadless) options.addArguments("--headless=new", "--window-size=1920,1080");
                 driver = new EdgeDriver(options);
             }
             default -> {
                 ChromeOptions options = new ChromeOptions();
-                if (isHeadless) options.addArguments("--headless=new");
+                if (isHeadless) options.addArguments("--headless=new", "--window-size=1920,1080");
                 options.addArguments("--disable-notifications");
                 driver = new ChromeDriver(options);
             }
         }
 
-        driver.manage().window().maximize();
+        if (!isHeadless) driver.manage().window().maximize();
         driver.manage().timeouts().pageLoadTimeout(Duration.ofSeconds(45));
     }
 

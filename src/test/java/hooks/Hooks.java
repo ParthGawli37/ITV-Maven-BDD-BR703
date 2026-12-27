@@ -10,10 +10,13 @@ import java.time.format.DateTimeFormatter;
 import org.openqa.selenium.OutputType;
 import org.openqa.selenium.TakesScreenshot;
 
+import org.testng.SkipException;
+
 import base.BaseClass;
 import io.cucumber.java.After;
 import io.cucumber.java.Before;
 import io.cucumber.java.Scenario;
+import utils.ConfigReader;
 
 public class Hooks {
 
@@ -21,7 +24,11 @@ public class Hooks {
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
 
     @Before
-    public void setup() {
+    public void setup(Scenario scenario) {
+        if (scenario.getSourceTagNames().contains("@RegressionTest") && ConfigReader.isLiveSite()
+                && !Boolean.parseBoolean(ConfigReader.get("allowLiveBooking"))) {
+            throw new SkipException("Seat booking does not run on the live site, to avoid holding real seats");
+        }
         System.out.println("Launching browser");
         BaseClass.initDriver();
     }
@@ -48,6 +55,7 @@ public class Hooks {
             byte[] screenshot = ((TakesScreenshot) BaseClass.getDriver())
                     .getScreenshotAs(OutputType.BYTES);
             Files.write(target, screenshot);
+            scenario.attach(screenshot, "image/png", "Failed step");
 
             System.out.println("[FAILURE EVIDENCE] Screenshot: " + target.toAbsolutePath());
         } catch (IOException | RuntimeException e) {

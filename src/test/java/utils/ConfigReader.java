@@ -22,4 +22,16 @@ public final class ConfigReader {
         String systemValue = System.getProperty(key);
         return systemValue != null ? systemValue : PROP.getProperty(key);
     }
+
+    public static boolean isLiveSite() {
+        return "live".equalsIgnoreCase(get("site"));
+    }
+
+    public static String getHomeUrl() {
+        return isLiveSite() ? get("url") : DemoSite.url() + "/";
+    }
+
+    public static String getMoviesUrl() {
+        return isLiveSite() ? get("moviesUrl") : DemoSite.url() + "/movies/mumbai-movie-tickets";
+    }
 }

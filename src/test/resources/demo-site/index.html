@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo Tickets</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1f2a2e; background: #f2f6f6; }
+  .note { background: #1f2a2e; color: #fff; padding: 6px 20px; font-size: 14px; }
+  header { display: flex; gap: 20px; align-items: center; padding: 14px 20px; background: #fff; border-bottom: 1px solid #d5dfdf; }
+  header strong { flex: 1; font-size: 20px; }
+  button { font: inherit; padding: 8px 14px; border: 1px solid #9db1b1; border-radius: 6px; background: #fff; color: inherit; cursor: pointer; }
+  main, #search { max-width: 860px; margin: 24px auto; padding: 0 20px; }
+  .card, [role=dialog] { background: #fff; border: 1px solid #d5dfdf; border-radius: 10px; padding: 18px; }
+  [role=dialog] { max-width: 420px; margin: 40px auto; box-shadow: 0 10px 40px #1f2a2e33; }
+  input { font: inherit; padding: 8px 12px; border: 1px solid #9db1b1; border-radius: 6px; width: 100%; box-sizing: border-box; margin: 10px 0; }
+  .cities button { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
+  [role=listbox] { display: flex; gap: 8px; margin: 8px 0; padding: 0; list-style: none; }
+  [role=option] { padding: 6px 12px; border-radius: 6px; background: #d9ebe8; cursor: pointer; }
+  #search-results-panel a { display: block; padding: 10px 0; border-bottom: 1px solid #e3eaea; color: inherit; text-decoration: none; }
+  .days, .times { display: flex; gap: 8px; flex-wrap: wrap; padding: 0; list-style: none; }
+  .days a, .times li { padding: 8px 14px; border: 1px solid #9db1b1; border-radius: 6px; color: inherit; text-decoration: none; cursor: pointer; }
+  .days a.on { background: #d9ebe8; }
+  .hall { display: grid; grid-template-columns: repeat(8, 44px); gap: 8px; justify-content: center; margin: 20px 0; }
+  .hall button { padding: 8px 0; } .hall button.on { background: #17614f; color: #fff; } .hall button:disabled { background: #d5dfdf; }
+  h5 { margin: 0; font-size: 17px; }
+</style>
+</head>
+<body>
+<div class="note">Local practice page for test automation. It is not a real ticket site and the titles are invented.</div>
+<header><button id="city" type="button">Select city</button><strong>Demo Tickets</strong><a href="/movies/mumbai-movie-tickets">Movies</a>
+<button id="open" type="button" aria-label="Open search">Search</button></header>
+<main id="page"><div class="card">Choose your city, then search for something to do.</div></main>
+<div id="overlay"></div>
+<script>
+const items = [['movies', 'The Paper Lighthouse'], ['movies', 'Midnight Express to Pune'], ['movies', 'Monsoon Signal'], ['events', 'Riverside Music Evening'], ['events', 'Sunday Pottery Class']];
+const cities = ['Bengaluru', 'Delhi', 'Mumbai', 'Pune'];
+const slug = title => title.toLowerCase().replaceAll(' ', '-');
+const link = (type, title) => type === 'movies' ? `/movies/${slug(title)}-movie-tickets-in-mumbai` : `/events/${slug(title)}`;
+const info = title => `/movies/${slug(title)}-movie-tickets`;
+const $ = id => document.getElementById(id);
+const overlay = $('overlay');
+let filter = '';
+
+$('city').addEventListener('click', () => {
+  overlay.innerHTML = `<div role="dialog" aria-label="Select Location"><h2>Select Location</h2>
+    <input id="city-query" placeholder="Search city, area or locality"><div class="cities"></div></div>`;
+  const show = () => {
+    const text = $('city-query').value.toLowerCase();
+    overlay.querySelector('.cities').innerHTML = cities.filter(c => c.toLowerCase().includes(text))
+      .map(c => `<button type="button"><span>${c}</span></button>`).join('');
+  };
+  $('city-query').addEventListener('input', show);
+  overlay.querySelector('.cities').addEventListener('click', event => {
+    const choice = event.target.closest('button');
+    if (choice) { $('city').textContent = choice.textContent; sessionStorage.setItem('city', choice.textContent); overlay.innerHTML = ''; }
+  });
+  show();
+});
+
+$('open').addEventListener('click', () => {
+  filter = '';
+  overlay.innerHTML = `<div id="search" class="card"><button type="button" id="filter" aria-haspopup="listbox">All</button><div id="tabs"></div>
+    <input id="query" placeholder="Search for events, movies and restaurants" aria-label="Search for events, movies, restaurants">
+    <div id="search-results-panel"></div></div>`;
+  const show = () => {
+    const text = $('query').value.trim().toLowerCase();
+    const found = items.filter(([type, title]) => (!filter || type === filter) && title.toLowerCase().includes(text));
+    $('search-results-panel').innerHTML = found.map(([type, title]) =>
+      `<a href="${type === 'movies' ? info(title) : link(type, title)}" title="${title}" ${text ? 'data-search-nav-item="true"' : ''}><h5>${title}</h5></a>`).join('') || '<p>No results found</p>';
+  };
+  $('query').addEventListener('input', show);
+  $('filter').addEventListener('click', () => {
+    $('tabs').innerHTML = '<ul role="listbox" aria-label="Select tab"><li role="option">All</li><li role="option">Movies</li><li role="option">Events</li></ul>';
+    $('tabs').querySelectorAll('li').forEach(tab => tab.addEventListener('click', () => {
+      $('filter').textContent = tab.textContent;
+      filter = tab.textContent === 'All' ? '' : tab.textContent.toLowerCase();
+      $('tabs').innerHTML = '';
+      show();
+    }));
+  });
+  show();
+});
+
+// The movie list, one page for each movie, a hall with places, and the last step before payment
+const path = location.pathname;
+const movies = items.filter(([type]) => type === 'movies');
+const movie = movies.find(([type, title]) => path === link(type, title));
+const about = movies.find(([type, title]) => path === info(title));
+if (sessionStorage.getItem('city')) $('city').textContent = sessionStorage.getItem('city');
+
+if (path === '/movies/mumbai-movie-tickets') {
+  $('page').innerHTML = '<h1>Movies in Mumbai</h1>' + movies
+    .map(([type, title]) => `<p class="card"><a href="${link(type, title)}">${title}</a></p>`).join('');
+} else if (about) {
+  $('page').innerHTML = `<h1>${about[1]}</h1><p class="card">An invented movie for practice.</p><button type="button" id="book">Book Tickets</button>`;
+  $('book').addEventListener('click', () => { location.href = link(...about); });
+} else if (movie) {
+  const days = [0, 1, 2].map(n => new Date(Date.now() + n * 86400000))
+    .map(day => `${day.getDate()} ${day.toLocaleDateString('en-US', { weekday: 'short' })}`);
+  const cinemas = { 'Harbour Screens, Demo Road': ['11:30 AM', '02:45 PM', '07:15 PM'], 'Garden Cinema, Sample Street': ['10:00 AM', '06:30 PM'] };
+  $('page').innerHTML = `<h1>${movie[1]}</h1><nav class="days">${days.map((day, n) => `<a href="#day${n}" class="${n ? '' : 'on'}">${day}</a>`).join('')}</nav>`
+    + Object.entries(cinemas).map(([name, times]) => `<section class="card"><a href="#cinema">${name}</a><ul class="times">${times.map(time => `<li>${time}</li>`).join('')}</ul></section>`).join('');
+  document.querySelectorAll('.days a').forEach(day => day.addEventListener('click', () => {
+    document.querySelector('.days .on').classList.remove('on');
+    day.classList.add('on');
+  }));
+  document.querySelectorAll('.times li').forEach(time => time.addEventListener('click', () => { location.href = '/hall'; }));
+} else if (path === '/hall') {
+  const taken = ['A3', 'B4', 'B5', 'C4', 'D1'];
+  const places = ['A', 'B', 'C', 'D'].flatMap(row => [1, 2, 3, 4, 5, 6, 7, 8].map(n => row + n));
+  $('page').innerHTML = `<h1>Choose your places</h1><div class="hall">${places.map(place => {
+    const free = !taken.includes(place);
+    return `<button type="button" data-seat="${place}" data-seat-status="${free ? 'open' : 'sold'}" ${free ? '' : 'disabled'}>${place}</button>`;
+  }).join('')}</div><button type="button" id="proceed" disabled>Proceed</button>`;
+  document.querySelectorAll('[data-seat]').forEach(place => place.addEventListener('click', () => {
+    place.classList.toggle('on');
+    $('proceed').disabled = document.querySelectorAll('.hall .on').length !== 2;
+  }));
+  $('proceed').addEventListener('click', () => { location.href = '/booking/review'; });
+} else if (path === '/booking/review') {
+  $('page').innerHTML = '<h1>Review booking</h1><p class="card">The practice booking ends here. Nothing was booked.</p>';
+}
+</script>
+</body>
+</html>

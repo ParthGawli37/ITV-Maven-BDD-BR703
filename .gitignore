@@ -1,0 +1,4 @@
+# Build output and reports
+target/
+test-output/
+logs/
