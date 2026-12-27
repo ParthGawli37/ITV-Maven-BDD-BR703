@@ -5,11 +5,15 @@ import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import pages.HomePage;
 import pages.MovieBookingPage;
+import pages.SearchPage;
 
 public class DistrictSteps {
 
     private final HomePage homePage = new HomePage();
+    private final SearchPage searchPage = new SearchPage();
     private final MovieBookingPage bookingPage = new MovieBookingPage();
+
+    private String movie;
 
     @Given("I am on the District.in home page")
     public void open_home_page() {
@@ -18,7 +22,7 @@ public class DistrictSteps {
 
     @Given("Mumbai is the selected District location")
     public void select_mumbai_location() {
-        homePage.ensureMumbaiLocation();
+        homePage.selectLocation("Mumbai");
     }
 
     @When("I open the Movies section")
@@ -26,24 +30,28 @@ public class DistrictSteps {
         homePage.openMoviesSection();
     }
 
-    @When("I search for the movie {string}")
-    public void search_for_movie(String movieTitle) {
-        homePage.searchMovie(movieTitle);
+    @When("I search for the first listed movie")
+    public void search_for_first_movie() {
+        movie = bookingPage.getFirstMovie();
+        homePage.openSearch();
+        searchPage.showOnlyMovies();
+        searchPage.enterTextToSearch(movie);
     }
 
-    @When("I select Movies in the search results")
-    public void select_movies_in_search() {
-        homePage.clickMoviesSearchFilter();
+    @When("I open that movie from the search results")
+    public void open_movie_from_search() {
+        searchPage.openMovie(movie);
+        searchPage.assertMoviePageOpen(movie);
     }
 
-    @When("I open the movie {string} from the search results")
-    public void open_movie_from_search(String movieTitle) {
-        homePage.openMovieFromSearch(movieTitle);
+    @When("I open the showtimes of that movie")
+    public void open_showtimes() {
+        bookingPage.openShowtimes();
     }
 
-    @Then("the {string} movie page should be open")
-    public void verify_movie_page(String movieTitle) {
-        homePage.assertMoviePageOpen(movieTitle);
+    @Then("the page of that movie should be open")
+    public void verify_movie_page() {
+        searchPage.assertMoviePageOpen(movie);
     }
 
     @Then("at least 3 current movies should be listed")
@@ -51,11 +59,7 @@ public class DistrictSteps {
         bookingPage.assertCurrentMoviesAvailable();
     }
 
-    @When("I select a current top movie")
-    public void select_current_top_movie() {
-        bookingPage.selectCurrentTopMovie();
-    }
-
+    @Then("a theatre with an available showtime should be listed")
     @When("I select the first theatre with an available showtime")
     public void select_first_theatre() {
         bookingPage.selectFirstTheatreWithAvailableShowtime();
@@ -66,8 +70,8 @@ public class DistrictSteps {
         bookingPage.selectFirstAvailableDate();
     }
 
-    @When("I select the earliest available showtime")
-    public void select_earliest_showtime() {
+    @When("I select that showtime")
+    public void select_showtime() {
         bookingPage.selectFirstAvailableShowtime();
     }
 

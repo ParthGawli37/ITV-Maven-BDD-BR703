@@ -2,18 +2,20 @@ package pages;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import org.openqa.selenium.By;
 import org.openqa.selenium.ElementClickInterceptedException;
 import org.openqa.selenium.JavascriptExecutor;
+import org.openqa.selenium.Rectangle;
 import org.openqa.selenium.StaleElementReferenceException;
 import org.openqa.selenium.WebElement;
+import org.openqa.selenium.support.ui.ExpectedConditions;
 import org.openqa.selenium.support.ui.WebDriverWait;
 import org.testng.Assert;
 
@@ -29,14 +31,13 @@ import utils.LoggerUtils;
 public class MovieBookingPage extends BaseClass {
 
     private static final Pattern DATE_TEXT = Pattern.compile(
-            "(?i).*\\b(mon|tue|wed|thu|fri|sat|sun)\\b.*\\d{1,2}.*");
+            "(?i)(\\d{1,2}\\s*(mon|tue|wed|thu|fri|sat|sun)|(mon|tue|wed|thu|fri|sat|sun)\\D*\\d{1,2})\\b.*");
     private static final Pattern TIME_TEXT = Pattern.compile(
-            "(?i).*\\b\\d{1,2}:\\d{2}\\s*(am|pm)\\b.*");
+            "(?i)\\d{1,2}:\\d{2}\\s*(am|pm)\\b.*");
     private static final Pattern UNAVAILABLE = Pattern.compile(
             "(?i).*(unavailable|occupied|booked|blocked|disabled|sold|not.?available).*");
     private static final int CLICK_RETRIES = 2;
 
-    private String selectedMovie;
     private String selectedTheatre;
     private String selectedDate;
     private String selectedShowtime;
@@ -46,20 +47,8 @@ public class MovieBookingPage extends BaseClass {
         super();
     }
 
-    /**
-     * District's live Mumbai movie page currently renders movie links under
-     * the "Only in Theatres" heading. The old locator additionally required a
-     * guessed '-movie-tickets-in-' URL suffix, which caused all browsers to
-     * report zero movies when District changed its URL format.
-     */
     private By currentMovieLinks() {
-        return By.xpath(
-                "//*[self::h1 or self::h2 or self::h3 or self::h4]"
-                + "[contains(translate(normalize-space(.),"
-                + "'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'only in theatres')]"
-                + "/ancestor::*[.//a[contains(@href,'/movies/')]][1]"
-                + "//a[contains(@href,'/movies/') and normalize-space()]"
-        );
+        return By.cssSelector("a[href*='-movie-tickets-in-']");
     }
 
     private List<WebElement> currentMovieElements() {
@@ -89,42 +78,33 @@ public class MovieBookingPage extends BaseClass {
     public void assertCurrentMoviesAvailable() {
         List<WebElement> movies = waitForCurrentMovies(3);
         Assert.assertTrue(movies.size() >= 3,
-                "Expected at least 3 current movies in 'Only in Theatres', but found " + movies.size());
+                "Expected at least 3 current movies, but found " + movies.size());
         LoggerUtils.info("Current movie cards detected: " + movies.size());
         for (int i = 0; i < Math.min(movies.size(), 10); i++) {
             LoggerUtils.info("Current movie " + (i + 1) + ": " + cleanText(movies.get(i).getText()));
         }
     }
 
-    public void selectCurrentTopMovie() {
-        List<WebElement> links = waitForCurrentMovies(1);
-        Assert.assertFalse(links.isEmpty(), "No current movie cards were found in 'Only in Theatres'");
+    /** The title of the first listed movie. Its card also shows a rating and languages on other lines. */
+    public String getFirstMovie() {
+        String title = waitForCurrentMovies(1).get(0).getText().strip().lines().findFirst().orElse("").strip();
+        Assert.assertFalse(title.isBlank(), "The first movie has no title");
+        LoggerUtils.info("First listed movie: " + title);
+        return title;
+    }
 
-        WebElement movie = links.get(0);
-        selectedMovie = cleanText(movie.getText());
-        if (selectedMovie.isBlank()) {
-            selectedMovie = cleanText(movie.getAttribute("aria-label"));
-        }
-
-        String href = cleanText(movie.getAttribute("href"));
-        LoggerUtils.info("Selecting current movie: " + selectedMovie + " | href=" + href);
-        clickSafely(movie);
-        waitForPageLoad();
-        LoggerUtils.info("Selected current movie: " + selectedMovie);
+    /** Search opens a page about the movie. Its Book Tickets button opens the dates and showtimes. */
+    public void openShowtimes() {
+        elementClick(new WebDriverWait(driver, Duration.ofSeconds(20)).until(ExpectedConditions.elementToBeClickable(
+                By.xpath("//*[self::button or self::a or @role='button'][normalize-space()='Book Tickets']"))));
+        LoggerUtils.info("Opened the showtimes");
     }
 
     public void selectFirstAvailableDate() {
-        List<WebElement> dateElements = new ArrayList<>();
-        List<WebElement> candidates = driver.findElements(
-                By.xpath("//*[self::button or @role='button' or self::a]"));
-
-        for (WebElement element : candidates) {
-            if (!isUsable(element)) continue;
-            String text = cleanText(element.getText());
-            if (DATE_TEXT.matcher(text).matches()) {
-                dateElements.add(element);
-            }
-        }
+        List<WebElement> dateElements = new WebDriverWait(driver, Duration.ofSeconds(20)).until(d -> {
+            List<WebElement> found = findDates();
+            return found.isEmpty() ? null : found;
+        });
 
         Assert.assertFalse(dateElements.isEmpty(), "No selectable movie dates were found");
         WebElement date = dateElements.get(0);
@@ -135,29 +115,17 @@ public class MovieBookingPage extends BaseClass {
     }
 
     public void selectFirstTheatreWithAvailableShowtime() {
-        List<WebElement> showtimes = findAvailableShowtimes();
-        Assert.assertFalse(showtimes.isEmpty(),
-                "No available theatre/showtime was found for the selected movie/date");
-
-        selectedShowtimeElement = showtimes.get(0);
+        selectedShowtimeElement = waitForShowtimes();
         selectedTheatre = inferTheatreName(selectedShowtimeElement);
         LoggerUtils.info("Selected theatre candidate: " + selectedTheatre);
     }
 
     public void selectFirstAvailableShowtime() {
         if (selectedShowtimeElement == null || !isUsable(selectedShowtimeElement)) {
-            List<WebElement> showtimes = findAvailableShowtimes();
-            Assert.assertFalse(showtimes.isEmpty(), "No available showtimes were found");
-            selectedShowtimeElement = showtimes.stream()
-                    .min(Comparator.comparing(this::timeMinutes))
-                    .orElse(showtimes.get(0));
+            selectFirstTheatreWithAvailableShowtime();
         }
 
         selectedShowtime = cleanText(selectedShowtimeElement.getText());
-        if (selectedTheatre == null || selectedTheatre.isBlank()) {
-            selectedTheatre = inferTheatreName(selectedShowtimeElement);
-        }
-
         clickSafely(selectedShowtimeElement);
         waitForSeatMap();
         LoggerUtils.info("Selected showtime: " + selectedShowtime + " at " + selectedTheatre);
@@ -228,19 +196,19 @@ public class MovieBookingPage extends BaseClass {
                 "Proceed/Check In was clicked, but the next booking step could not be detected. URL=" + url);
     }
 
-    private List<WebElement> findAvailableShowtimes() {
-        List<WebElement> result = new ArrayList<>();
-        List<WebElement> candidates = driver.findElements(
-                By.xpath("//*[self::button or @role='button' or self::a]"));
+    private List<WebElement> findDates() {
+        return driver.findElements(By.xpath("//*[self::button or @role='button' or self::a]")).stream()
+                .filter(element -> isUsable(element) && DATE_TEXT.matcher(cleanText(element.getText())).matches())
+                .toList();
+    }
 
-        for (WebElement element : candidates) {
-            if (!isUsable(element)) continue;
-            String text = cleanText(element.getText());
-            if (TIME_TEXT.matcher(text).matches() && !UNAVAILABLE.matcher(text).matches()) {
-                result.add(element);
-            }
-        }
-        return result;
+    /** A stream, so that looking for the first showtime does not check the hundreds after it. */
+    private Stream<WebElement> availableShowtimes() {
+        return driver.findElements(By.xpath("//*[self::button or @role='button' or self::a or self::li]"
+                + "[contains(.,' AM') or contains(.,' PM')]")).stream().filter(element -> {
+                    String text = cleanText(element.getText());
+                    return TIME_TEXT.matcher(text).matches() && !UNAVAILABLE.matcher(text).matches() && isUsable(element);
+                });
     }
 
     private List<WebElement> findAvailableSeats() {
@@ -273,19 +241,24 @@ public class MovieBookingPage extends BaseClass {
         double viewportCenterY = driver.manage().window().getSize().getHeight() / 2.0;
         double bestScore = Double.MAX_VALUE;
 
+        Map<WebElement, Rectangle> places = new LinkedHashMap<>();
+        for (WebElement seat : seats) {
+            places.put(seat, seat.getRect());
+        }
+
         for (WebElement first : seats) {
             for (WebElement second : seats) {
                 if (first.equals(second)) continue;
 
-                double yGap = Math.abs(first.getRect().getY() - second.getRect().getY());
-                double firstRight = first.getRect().getX() + first.getRect().getWidth();
-                double secondLeft = second.getRect().getX();
+                double yGap = Math.abs(places.get(first).getY() - places.get(second).getY());
+                double firstRight = places.get(first).getX() + places.get(first).getWidth();
+                double secondLeft = places.get(second).getX();
                 double gap = Math.abs(secondLeft - firstRight);
 
                 if (yGap > 15 || gap > 80) continue;
 
-                double pairCenterX = (first.getRect().getX() + second.getRect().getX()) / 2.0;
-                double pairCenterY = (first.getRect().getY() + second.getRect().getY()) / 2.0;
+                double pairCenterX = (places.get(first).getX() + places.get(second).getX()) / 2.0;
+                double pairCenterY = (places.get(first).getY() + places.get(second).getY()) / 2.0;
                 double score = (gap * 4)
                         + Math.abs(pairCenterX - viewportCenterX)
                         + Math.abs(pairCenterY - viewportCenterY) * 0.25;
@@ -299,43 +272,15 @@ public class MovieBookingPage extends BaseClass {
         return best;
     }
 
-    private int timeMinutes(WebElement element) {
-        String text = cleanText(element.getText()).toUpperCase(Locale.ROOT);
-        java.util.regex.Matcher matcher = Pattern.compile(
-                "(\\d{1,2}):(\\d{2})\\s*(AM|PM)").matcher(text);
-        if (!matcher.find()) return Integer.MAX_VALUE;
-
-        int hour = Integer.parseInt(matcher.group(1));
-        int minute = Integer.parseInt(matcher.group(2));
-        String meridiem = matcher.group(3);
-        if ("AM".equals(meridiem) && hour == 12) hour = 0;
-        if ("PM".equals(meridiem) && hour != 12) hour += 12;
-        return hour * 60 + minute;
-    }
-
     private String inferTheatreName(WebElement showtime) {
-        String[] selectors = {
-                "ancestor::*[self::div or self::section][.//*[contains(.,'Cinema') or contains(.,'PVR') or contains(.,'INOX') or contains(.,'Cinepolis')]][1]",
-                "ancestor::*[self::div or self::section][1]"
-        };
-
-        for (String selector : selectors) {
-            try {
-                List<WebElement> ancestors = showtime.findElements(By.xpath(selector));
-                if (!ancestors.isEmpty()) {
-                    String text = cleanText(ancestors.get(0).getText());
-                    if (!text.isBlank()) return text.split("\\n")[0];
-                }
-            } catch (Exception ignored) {
-                // Try the next ancestor strategy.
-            }
-        }
-        return "First available theatre";
+        // Each theatre name is a link above its list of showtimes.
+        List<WebElement> names = showtime.findElements(By.xpath("preceding::a[normalize-space()][1]"));
+        return names.isEmpty() ? "First available theatre" : cleanText(names.get(0).getText());
     }
 
-    private void waitForShowtimes() {
-        new WebDriverWait(driver, Duration.ofSeconds(20))
-                .until(d -> !findAvailableShowtimes().isEmpty());
+    private WebElement waitForShowtimes() {
+        return new WebDriverWait(driver, Duration.ofSeconds(20))
+                .until(d -> availableShowtimes().findFirst().orElse(null));
     }
 
     private void waitForSeatMap() {
